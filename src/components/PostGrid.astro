@@ -23,8 +23,8 @@ const { posts } = Astro.props;
           <span class="tile-multi" aria-label="Multiple photos" set:html={icons.carousel} />
         )}
         <span class="tile-ov">
-          <span class="ic" set:html={icons.heart} />
-          {formatCount(post.likes)}
+          <span class="tile-stat"><span class="ic" set:html={icons.heart} />{formatCount(post.likes)}</span>
+          <span class="tile-stat"><span class="ic" set:html={icons.comment} />{formatCount(post.comments ?? 0)}</span>
         </span>
       </a>
     ))

@@ -8,7 +8,9 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "convert": "node scripts/convert.mjs"
+    "convert": "node scripts/convert.mjs",
+    "merge-likes": "node scripts/merge-likes.mjs",
+    "merge-comments": "node scripts/merge-comments.mjs"
   },
   "dependencies": {
     "astro": "^4.15.0"

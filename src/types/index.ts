@@ -30,6 +30,8 @@ export interface Post {
   caption: string;
   date: string;        // ISO 8601, e.g. "2022-01-01T14:30:00Z"
   likes: number;
+  comments?: number;   // optional: real comment count (from ig-likes merge)
+  commentList?: { user: string; text: string }[]; // optional: anonymised comment threads
   width?: number;
   height?: number;
 }

@@ -311,7 +311,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 22px;
   color: #fff;
   font-weight: 700;
   font-size: 16px;
@@ -324,6 +324,12 @@ button {
   width: 20px;
   height: 20px;
   color: #fff;
+}
+
+.tile-stat {
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
 
 .tile:hover .tile-ov,
@@ -779,4 +785,16 @@ body.modal-open {
   .ph-bio .ig-link {
     color: #e0f1ff;
   }
+}
+
+.pv-comments {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pv-comment {
+  font-size: 14px;
+  line-height: 1.4;
 }

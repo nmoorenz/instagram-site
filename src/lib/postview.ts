@@ -50,6 +50,10 @@ function renderGallery(post: Post): string {
 
 export function renderPostView(post: Post): string {
   const { username, avatar } = site.profile;
+  const comments = (post.commentList ?? [])
+    .map((c) => `<div class="pv-comment"><span class="pv-cap-user">${esc(c.user)}</span> ${linkify(c.text)}</div>`)
+    .join('');
+  const commentsBlock = comments ? `<div class="pv-comments">${comments}</div>` : '';
   return `
   <div class="pv-photo">${renderGallery(post)}</div>
   <div class="pv-panel">
@@ -65,6 +69,7 @@ export function renderPostView(post: Post): string {
           <div class="pv-cap-time">${formatDate(post.date)}</div>
         </div>
       </div>
+      ${commentsBlock}
     </div>
     <div class="pv-actions">
       <div class="pv-actions-left">

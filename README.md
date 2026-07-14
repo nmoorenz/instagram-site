@@ -1,136 +1,164 @@
 # instagram-site
 
-A static, JSON-driven personal photo archive built as a close visual clone of Instagram. You give it your photos and a JSON file; it produces a fast, cheap, self-hostable website with an Instagram-style profile, grid, and post view.
+A static, JSON-driven personal photo archive built as a close visual clone of Instagram. It turns your Instagram data export into a fast, cheap, self-hostable website with an Instagram-style profile, grid, and post view — deployed to GitHub Pages at your own subdomain.
 
-## The plan, in one page
+**Live at:** https://instagram.nmoore.nz
 
-The original idea was a personal site that looks like Instagram, hosted at `instagram.<yourdomain>.com`, built from an Instagram data export (photos, captions, dates, likes), deployed automatically from GitHub Actions. No comments, no followers/following lists — just the post grid, a single-post view, and the profile stats shown as numbers. The content is driven by a JSON file so it can be regenerated whenever the export changes.
+## What it is
 
-That's the right shape for a **static site**: no backend, no database, no login, nothing to maintain or pay for beyond hosting a folder of files. This repo is that site, plus a local script that turns an Instagram export into the JSON and images it needs.
+- A **static site** (Astro): no backend, no database, no login. Content is driven by two JSON files, so the whole site regenerates whenever your export changes.
+- Built from your **Instagram data export** — photos, captions, dates — plus real like/comment counts and comment threads pulled separately (see below).
+- A **close visual clone** of Instagram: wordmark nav, profile with highlights and POSTS/REELS/TAGGED tabs, the 3-column square grid, desktop lightbox modal, multi-image carousels with dots. Interactive-looking elements (like/comment/share icons, "Add a comment" bar) are non-interactive decoration — this is a read-only archive.
+- **Private-ish by default:** `noindex` meta + `robots.txt` `Disallow: /`. The raw export and the pulled data files are gitignored and never committed. Note GitHub Pages itself is public — anyone with the URL can view the photos.
 
-A few deliberate choices differ from a naïve "clone Instagram in Next.js" approach, for reasons worth knowing up front:
+## The full pipeline
 
-- **Astro instead of Next.js.** For ~100 static image pages this produces a smaller, simpler site with zero client-side framework overhead. Next's main draw here — `next/image` optimisation — doesn't apply cleanly to a static GitHub Pages export anyway, so it's cost without the benefit.
-- **Thumbnails are part of the build, not a "nice to have."** A grid of full-resolution photos is slow and burns hosting bandwidth. The converter generates 400px square thumbnails for the grid and keeps full images for the post pages.
-- **A hard privacy boundary.** Your raw Instagram export is private and is **never committed** (`.gitignore` blocks it). The converter reads it locally and emits only the JSON + images that make up the public site.
-- **Public by default — decide if that's what you want.** GitHub Pages sites are always public and cannot be password-protected. If you want this gated, host on Cloudflare Pages with Access instead (see *Hosting & privacy* below). The site ships with `noindex` and a restrictive `robots.txt` so it won't show up in search engines regardless.
-- **A close visual clone.** The UI deliberately mirrors Instagram — wordmark nav, profile with highlights and POSTS/REELS/TAGGED tabs, the 3-column grid, and a desktop lightbox. Elements that would normally be interactive (the like/comment/share/bookmark icons, the "Add a comment" bar, the Reels/Tagged tabs) are rendered as **non-interactive decoration**, since this is a read-only archive. Note: "Instagram" and its look are trademarks of Meta; this is an unaffiliated personal project.
+The site is built in stages. Each stage folds more data into `src/data/posts.json`.
 
-## What you get
+```bash
+# 0. One-time
+npm install
 
-- A top nav bar with the Instagram-style wordmark.
-- A profile header with avatar, username, bio, post/followers/following counts (numbers only — no lists), an "Edit profile"-style button, story-highlight circles, and the POSTS / REELS / TAGGED tab bar.
-- A responsive 3-column grid of thumbnails with a like-count hover overlay.
-- **Desktop:** clicking a post opens it in a lightbox modal over the grid (like real Instagram), with prev/next arrows, keyboard navigation (← → and Esc), its own shareable URL, and working browser back button.
-- **Mobile:** posts open as a full page at `/p/<id>/` (also the no-JS and deep-link fallback on every device).
-- The post view itself: avatar + username header, caption with linkified #hashtags/@mentions, action icons, like count, and date.
-- Dark mode (follows the system setting).
-- A one-command converter from an Instagram export.
-- A GitHub Actions workflow that builds and deploys on every push to `main`.
+# 1. Drop your Instagram export .zip into ./instagram-export/  (no need to unzip)
+#    Instagram → Settings → Accounts Centre → Your information and permissions
+#    → Download your information.  Either HTML or JSON export works.
 
-Genuinely **absent** (no data behind them, matching the original brief): real comments, stories, followers/following lists, messaging, search, and any login. Reels/Tagged appear as tabs but have no content.
+# 2. Convert: parses the export, copies photos into public/images/<year>/,
+#    generates 400px square thumbnails, writes src/data/posts.json.
+npm run convert
+
+# 3. Merge real like + comment COUNTS  (needs ig-likes.json — see below)
+npm run merge-likes
+
+# 4. Merge comment CONTENT, anonymised  (needs ig-comments.json — see below)
+npm run merge-comments
+
+# 5. Preview / build
+npm run dev            # http://localhost:4321
+npm run build
+```
+
+### Why likes/comments come from a separate pull
+
+Instagram's data export does **not** contain per-post like counts, and incoming comments on your posts aren't in a dependable machine-readable form either. So the counts and comment threads are pulled directly from Instagram's private web API by running two short snippets in your browser console while logged in (your own data, one-off). Each writes a JSON file you drop next to the export; the merge scripts join it back to your posts by caption.
+
+**ig-likes.json** — like + comment counts per post. From your logged-in Instagram web session, the feed endpoint is `/api/v1/feed/user/<uid>/` with header `X-IG-App-ID: 936619743392459`. Paginate through it, collect `{ code, caption, like_count, comment_count }` per media, and save as `ig-likes.json` beside the export.
+
+**ig-comments.json** — comment bodies. From `/api/v1/media/<pk>/comments/` per post, collect `{ code, comments: [{ user, text }] }` and save as `ig-comments.json`.
+
+(The exact snippets we used are kept locally, not in the repo, since they're tied to a live session. Re-derive from the endpoints above if you need to re-pull.)
+
+### Anonymisation
+
+`merge-comments.mjs` protects other people's identities:
+
+- **Your own handle (`nmoorenz`) is kept as-is.**
+- Every **other** username is mapped to a stable two-word alias (adjective + noun, e.g. `minichuckster` → "wandering meadow"), deterministic via a string hash so the same person always gets the same alias.
+- `@mentions` inside comment text are scrubbed to aliases too.
+- **Caveat:** free-text first names *inside* a comment ("thanks Dave!") can't be auto-detected — only `@handles` are. Eyeball the ~85 comments after merging if that matters to you.
+
+## Data model
+
+`src/data/posts.json` — array of posts (regenerated by the pipeline):
+
+```json
+{
+  "id": "2022-07-12-beach",
+  "image": "/images/2022/beach.jpg",
+  "images": ["/images/2022/beach.jpg", "/images/2022/beach-2.jpg"],
+  "thumb": "/images/thumbs/beach.jpg",
+  "caption": "Great day at the beach 🏖️",
+  "date": "2022-07-12T14:30:00Z",
+  "likes": 124,
+  "comments": 6,
+  "commentList": [{ "user": "wandering meadow", "text": "so good" }],
+  "width": 1080,
+  "height": 1080
+}
+```
+
+`images` is present only for multi-photo (carousel) posts. `comments` (count) and `commentList` (anonymised threads) come from the merge steps.
+
+`src/data/site.json` — the profile. Follower/following counts are display-only config (not reliably in the export), so set them by hand:
+
+```json
+{
+  "profile": {
+    "username": "nmoorenz",
+    "displayName": "Nathan Moore",
+    "bio": "#hashtag #nofilter #aftermath",
+    "avatar": "/images/thumbs/2012-11-08-all-dressed-up-and-time-to-go-home.jpg",
+    "followers": 250,
+    "following": 511,
+    "verified": false,
+    "highlights": []
+  }
+}
+```
+
+Bio `#hashtags`/`@mentions` are auto-linkified by `linkifyBio` in `src/lib/data.ts`.
 
 ## Project layout
 
 ```
 instagram-site/
 ├─ public/
-│  ├─ images/            # your photos + generated thumbnails (committed)
-│  ├─ CNAME              # your custom domain
-│  └─ robots.txt
+│  ├─ images/            # photos + generated thumbnails (committed, ~160MB)
+│  ├─ CNAME              # instagram.nmoore.nz
+│  └─ robots.txt         # Disallow: /
 ├─ src/
 │  ├─ data/
-│  │  ├─ site.json       # profile + follower/following numbers (edit by hand)
-│  │  └─ posts.json      # generated by the converter (or hand-edited)
+│  │  ├─ site.json       # profile + counts (hand-edited)
+│  │  └─ posts.json      # generated + merged
 │  ├─ components/        # ProfileHeader, PostGrid
-│  ├─ layouts/Base.astro # <head>, wordmark nav, Open Graph tags
+│  ├─ layouts/Base.astro # <head>, wordmark nav, Open Graph, noindex
 │  ├─ pages/
 │  │  ├─ index.astro     # profile + grid + desktop modal (client script)
 │  │  └─ p/[id].astro    # one full page per post
 │  ├─ lib/
-│  │  ├─ data.ts         # single source of truth for reading content
+│  │  ├─ data.ts         # reads JSON; sort, getPost, imagesOf, formatDate/Count, linkifyBio
 │  │  ├─ icons.ts        # inline SVG icon set
-│  │  └─ postview.ts     # shared post markup (page + modal, kept identical)
+│  │  ├─ postview.ts     # shared post markup (page + modal, kept identical)
+│  │  └─ carousel.ts     # multi-image gallery wiring (arrows/dots/swipe)
 │  ├─ types/index.ts     # Post / Profile / SiteConfig types
-│  └─ styles/global.css
-├─ scripts/convert.mjs   # Instagram export → posts.json + images
+│  └─ styles/global.css  # pixel-perfect IG light + dark theme
+├─ scripts/
+│  ├─ convert.mjs        # export .zip → posts.json + images + thumbs
+│  ├─ merge-likes.mjs    # ig-likes.json  → likes + comment counts
+│  └─ merge-comments.mjs # ig-comments.json → anonymised commentList
 └─ .github/workflows/deploy.yml
 ```
 
-## The data boundary
+## How the UI is wired
 
-```
-Private Instagram export        (never committed — .gitignore blocks it)
-        │  scripts/convert.mjs  (runs locally)
-        ▼
-public JSON + images            (committed — this is the site)
-        │  astro build
-        ▼
-static HTML                     (deployed to your domain)
-```
+- **Desktop:** clicking a grid tile opens a lightbox modal over the grid (real-IG style) with prev/next, keyboard nav (← → Esc), a shareable URL via the History API, and a working browser back button. `postview.ts` renders identical markup for the modal and the standalone page.
+- **Mobile / no-JS / deep links:** posts open as a full page at `/p/<id>/`.
+- **Grid hover** shows both like and comment counts.
+- **Carousels:** multi-image posts get the dots indicator; `carousel.ts` handles arrows, dots, and touch swipe on both the modal and the page.
+- **Dark mode** follows the system setting.
 
-## Quick start
+## Deployment
 
-```bash
-npm install
-npm run dev        # preview with the bundled sample data at http://localhost:4321
-```
+GitHub Pages via Actions:
 
-To use your own content:
+1. `public/CNAME` = `instagram.nmoore.nz`; `astro.config` `site` set to the same URL.
+2. DNS: `CNAME` record `instagram` → `nmoorenz.github.io` (live and verified).
+3. Repo → Settings → Pages → **Source: GitHub Actions**.
+4. Push to `main` — `.github/workflows/deploy.yml` builds and deploys.
 
-```bash
-# 1. Drop your Instagram export .zip into ./instagram-export/  (no need to unzip).
-#    Either export format works — HTML or JSON. Get it from:
-#    Instagram → Settings → Accounts Centre → Your information and permissions
-#    → Download your information.
-# 2. Convert it (reads the .zip directly):
-npm run convert
-#    …or point at a specific file/folder:
-#    npm run convert ./instagram-export/your-export.zip
-# 3. Set your followers/following/bio in src/data/site.json
-# 4. Preview, then build:
-npm run build
-```
+Want it truly private? GitHub Pages can't authenticate. Host the same build on **Cloudflare Pages** with **Cloudflare Access** in front (email login, free for personal use). Build output is identical; only the host changes.
 
-The converter copies every photo into `public/images/`, builds square thumbnails,
-and writes `src/data/posts.json` (with an `images` array for multi-photo posts).
-Video items are skipped. Like counts aren't in the export, so they default to 0 —
-edit `posts.json` if you want real numbers.
+## Privacy notes
 
-### The JSON format
+- Raw export and `ig-likes.json` / `ig-comments.json` are **gitignored** — never committed. Only the derived JSON + images make up the public site.
+- `noindex` + `robots.txt Disallow: /` keep it out of search engines (this is why fetchers/crawlers see an empty page — they honour robots.txt).
+- ~160MB of images are committed to the repo. Photos can carry EXIF/GPS; thumbnails are stripped by the sharp step, full images are copied as-is — add a strip step if that matters.
+- A static public site is fully enumerable/scrapable. Fine for an archive you're happy to share; go in knowing it.
 
-`src/data/posts.json` is an array of posts. Swap this file (or regenerate it) and the whole site updates:
+## Local dev caveat
 
-```json
-[
-  {
-    "id": "2022-07-12-beach",
-    "image": "/images/2022/beach.jpg",
-    "thumb": "/images/thumbs/beach.jpg",
-    "caption": "Great day at the beach 🏖️",
-    "date": "2022-07-12T14:30:00Z",
-    "likes": 124
-  }
-]
-```
-
-`src/data/site.json` holds the profile. Follower/following counts are display-only config — Instagram's export doesn't include them reliably, so you set them here.
-
-> **On likes:** Instagram's export doesn't include like counts in a dependable machine-readable form, so the converter sets `likes: 0`. Edit them in `posts.json` if you want real numbers. Same for reels/videos — they're skipped.
-
-## Hosting & privacy
-
-**GitHub Pages (default).** Point a `CNAME` DNS record for `instagram.<yourdomain>.com` at your GitHub Pages URL, put the domain in `public/CNAME`, enable Pages (source: GitHub Actions) in the repo settings, and push to `main`. The workflow builds and deploys automatically. **Note: the site will be public** — anyone with the URL can view every photo.
-
-**Want it private?** GitHub Pages can't do authentication. Host the same build on **Cloudflare Pages** and put **Cloudflare Access** in front of it (email-based login, free for personal use). The build output is identical; only the host changes.
-
-Either way, the site ships with `noindex` meta tags and a `Disallow: /` robots.txt so search engines won't surface it. Remove those if you *want* to be found.
-
-## A couple of things to consider
-
-- **EXIF / location data.** Photos can embed GPS coordinates. Publishing them can reveal where you live or were. If that matters, strip EXIF (the thumbnail step already drops it; full images are copied as-is — add a strip step if needed).
-- **It's all enumerable.** A static public site means every image URL is guessable and scrapable. That's fine for an archive you're happy to share; just go in knowing it.
+If `node_modules` gets into a bad state (locked/corrupt), delete it locally and `npm install` fresh — an in-place reinstall can fail with `ENOTEMPTY`.
 
 ## License
 
-Personal project — do as you like with the code. The photos are yours; "Instagram" is a trademark of Meta and this project isn't affiliated with it.
+Personal project — do as you like with the code. The photos are yours. "Instagram" is a trademark of Meta; this project isn't affiliated with it.

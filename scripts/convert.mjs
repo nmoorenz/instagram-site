@@ -36,6 +36,38 @@ const THUMBS_DIR = path.join(IMAGES_DIR, 'thumbs');
 const OUT_JSON = path.join(ROOT, 'src', 'data', 'posts.json');
 const THUMB_SIZE = 400;
 
+// ---- Optional: fold in real like/comment counts -------------------------
+async function mergeLikeCounts(posts) {
+  // Look for a likes JSON (from the browser console snippet) next to the input.
+  const stat = await fs.stat(INPUT).catch(() => null);
+  const dir = stat && stat.isDirectory() ? INPUT : path.dirname(INPUT);
+  let files = [];
+  try { files = (await fs.readdir(dir)).filter((f) => f.toLowerCase().endsWith('.json')); } catch {}
+  for (const f of files) {
+    let arr;
+    try { arr = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')); } catch { continue; }
+    if (!Array.isArray(arr) || !arr.length || !('likes' in arr[0]) || !('caption' in arr[0])) continue;
+    const norm = (x) => (x || '').trim();
+    const byCap = new Map();
+    for (const l of arr) { const c = norm(l.caption); (byCap.get(c) || byCap.set(c, []).get(c)).push(l); }
+    let n = 0;
+    for (const post of posts) {
+      const cands = byCap.get(norm(post.caption));
+      if (!cands || !cands.length) continue;
+      let best = cands[0];
+      if (cands.length > 1) {
+        const t = new Date(post.date).getTime();
+        best = cands.reduce((a, b) => Math.abs(new Date(b.date) - t) < Math.abs(new Date(a.date) - t) ? b : a);
+      }
+      post.likes = best.likes ?? post.likes;
+      if (best.comments != null) post.comments = best.comments;
+      n++;
+    }
+    console.log(`  ✓ merged like counts from ${f} into ${n} posts`);
+    return;
+  }
+}
+
 const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.heic']);
 const ext = (n) => path.extname(n).toLowerCase();
 const slugify = (s) =>
@@ -227,6 +259,8 @@ async function run() {
     seen.add(id);
   }
   posts.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+  await mergeLikeCounts(posts);
 
   await fs.writeFile(OUT_JSON, JSON.stringify(posts, null, 2) + '\n');
   console.log(`✓ Wrote ${posts.length} posts to ${path.relative(ROOT, OUT_JSON)}`);
