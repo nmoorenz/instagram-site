@@ -1,0 +1,53 @@
+---
+import { site, postsCount, formatCount, linkifyBio } from '../lib/data';
+import { icons } from '../lib/icons';
+const { profile } = site;
+const highlights = profile.highlights ?? [];
+---
+
+<section class="ph">
+  <div class="ph-avatar-wrap">
+    <img class="ph-avatar" src={profile.avatar} alt={profile.displayName} width="150" height="150" />
+  </div>
+  <div class="ph-details">
+    <div class="ph-user-row">
+      <span class="ph-username">
+        {profile.username}
+        {profile.verified && <span class="verified" set:html={icons.person} />}
+      </span>
+      <button class="btn" type="button">Edit profile</button>
+      <button class="btn" type="button">View archive</button>
+      <button class="btn-icon" type="button" aria-label="Options" set:html={icons.more}></button>
+    </div>
+    <ul class="ph-stats">
+      <li><b>{postsCount}</b> <span class="label">posts</span></li>
+      <li><b>{formatCount(profile.followers)}</b> <span class="label">followers</span></li>
+      <li><b>{formatCount(profile.following)}</b> <span class="label">following</span></li>
+    </ul>
+    <div class="ph-bio">
+      <div class="name">{profile.displayName}</div>
+      <div class="bio-text" set:html={linkifyBio(profile.bio)}></div>
+    </div>
+  </div>
+</section>
+
+{
+  highlights.length > 0 && (
+    <div class="highlights">
+      {highlights.map((h) => (
+        <div class="highlight">
+          <div class="highlight-ring">
+            <img src={h.cover} alt={h.label} />
+          </div>
+          <div class="highlight-label">{h.label}</div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+<div class="tabs">
+  <div class="tab active"><span class="ic" set:html={icons.grid}></span>Posts</div>
+  <div class="tab"><span class="ic" set:html={icons.reels}></span>Reels</div>
+  <div class="tab"><span class="ic" set:html={icons.tagged}></span>Tagged</div>
+</div>

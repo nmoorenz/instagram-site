@@ -1,0 +1,20 @@
+{
+  "name": "instagram-site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A static, JSON-driven personal photo archive with an Instagram-style UI.",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "convert": "node scripts/convert.mjs"
+  },
+  "dependencies": {
+    "astro": "^4.15.0"
+  },
+  "devDependencies": {
+    "sharp": "^0.33.4",
+    "adm-zip": "^0.5.12"
+  }
+}

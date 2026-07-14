@@ -1,0 +1,23 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+.astro/
+
+# ---------------------------------------------------------------------------
+# PRIVACY BOUNDARY — never commit the raw Instagram export.
+# Drop your unzipped export here; the converter reads from it locally only.
+# ---------------------------------------------------------------------------
+instagram-export/
+*.zip
+
+# generated images live in public/images/ and ARE committed (they are the site).
+# If you'd rather not commit binaries, delete the next line's leading '#'.
+# public/images/
+
+# env / os
+.env
+.env.*
+.DS_Store
+Thumbs.db

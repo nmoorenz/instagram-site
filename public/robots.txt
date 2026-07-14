@@ -1,0 +1,4 @@
+# This is a personal archive. By default we discourage indexing.
+# Delete these lines if you want the site to appear in search engines.
+User-agent: *
+Disallow: /

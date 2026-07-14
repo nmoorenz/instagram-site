@@ -1,0 +1,36 @@
+---
+import Base from '../../layouts/Base.astro';
+import { posts, getNeighbours, site } from '../../lib/data';
+import { renderPostView } from '../../lib/postview';
+import type { Post } from '../../types';
+
+export function getStaticPaths() {
+  return posts.map((post) => ({ params: { id: post.id }, props: { post } }));
+}
+
+interface Props {
+  post: Post;
+}
+const { post } = Astro.props;
+const { prev, next } = getNeighbours(post.id);
+const { profile } = site;
+const title = `${profile.displayName} — ${post.caption?.slice(0, 60) || 'Post'}`;
+const inner = renderPostView(post);
+---
+
+<Base title={title} description={post.caption} image={post.image}>
+  <div class="pv-page">
+    <article class="pv" set:html={inner}></article>
+  </div>
+
+  <nav class="page-nav">
+    {prev ? <a href={`/p/${prev.id}/`}>← Newer</a> : <span class="spacer">← Newer</span>}
+    <a href="/">All posts</a>
+    {next ? <a href={`/p/${next.id}/`}>Older →</a> : <span class="spacer">Older →</span>}
+  </nav>
+</Base>
+
+<script>
+  import { initCarousels } from '../../lib/carousel';
+  initCarousels(document);
+</script>
