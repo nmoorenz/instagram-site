@@ -30,7 +30,8 @@ npm run convert
 # 3. Merge real like + comment COUNTS  (needs ig-likes.json — see below)
 npm run merge-likes
 
-# 4. Merge comment CONTENT, anonymised  (needs ig-comments.json — see below)
+# 4. Merge comment CONTENT  (needs ig-comments.json — see below)
+#    real names by default; add -- --anon to alias them
 npm run merge-comments
 
 # 5. Preview / build
@@ -50,14 +51,21 @@ Both snippets live in the repo. Open instagram.com logged in (a tab on your own 
 
 Both use `X-IG-App-ID: 936619743392459` and the account's numeric `uid` (hard-coded in the scripts — change it if you fork this for another account). They log progress to the console; the comments script prints `captured/total` per post so you can confirm nothing's missing.
 
-### Anonymisation
+### Comment names
 
-`merge-comments.mjs` protects other people's identities:
+By default `merge-comments.mjs` keeps **real commenter names** and leaves comment text untouched. Names render as plain text, never as links out to Instagram, so there's no path from the archive to someone's profile.
 
-- **Your own handle (`nmoorenz`) is kept as-is.**
-- Every **other** username is mapped to a stable two-word alias (adjective + noun, e.g. `minichuckster` → "wandering meadow"), deterministic via a string hash so the same person always gets the same alias.
-- `@mentions` inside comment text are scrubbed to aliases too.
-- **Caveat:** free-text first names *inside* a comment ("thanks Dave!") can't be auto-detected — only `@handles` are. Eyeball the ~85 comments after merging if that matters to you.
+If you'd rather not show real names, run it with `--anon` (or `ANON=1`):
+
+- Your own handle (`nmoorenz`) is always kept as-is.
+- Every other username is mapped to a stable two-word alias (adjective + noun, e.g. `minichuckster` → "wandering meadow"), deterministic via a string hash so the same person always gets the same alias.
+- `@mentions` inside comment text are rewritten to the same aliases.
+- **Caveat:** even with `--anon`, free-text first names *inside* a comment ("thanks Dave!") can't be auto-detected — only `@handles` are. Eyeball the comments if that matters to you.
+
+```bash
+npm run merge-comments          # real names (default)
+npm run merge-comments -- --anon # aliased names
+```
 
 ## Data model
 
@@ -79,7 +87,7 @@ Both use `X-IG-App-ID: 936619743392459` and the account's numeric `uid` (hard-co
 }
 ```
 
-`images` is present only for multi-photo (carousel) posts. `comments` (count) and `commentList` (anonymised threads) come from the merge steps.
+`images` is present only for multi-photo (carousel) posts. `comments` (count) and `commentList` (comment threads) come from the merge steps.
 
 `src/data/site.json` — the profile. Follower/following counts are display-only config (not reliably in the export), so set them by hand:
 
@@ -129,7 +137,7 @@ instagram-site/
 │  ├─ pull-likes.console.js      # browser snippet → ig-likes.json
 │  ├─ pull-comments.console.js   # browser snippet → ig-comments.json
 │  ├─ merge-likes.mjs            # ig-likes.json  → likes + comment counts
-│  └─ merge-comments.mjs         # ig-comments.json → anonymised commentList
+│  └─ merge-comments.mjs         # ig-comments.json → commentList (real names; --anon to alias)
 └─ .github/workflows/deploy.yml
 ```
 
