@@ -40,13 +40,15 @@ npm run build
 
 ### Why likes/comments come from a separate pull
 
-Instagram's data export does **not** contain per-post like counts, and incoming comments on your posts aren't in a dependable machine-readable form either. So the counts and comment threads are pulled directly from Instagram's private web API by running two short snippets in your browser console while logged in (your own data, one-off). Each writes a JSON file you drop next to the export; the merge scripts join it back to your posts by caption.
+Instagram's data export does **not** contain per-post like counts, and incoming comments on your posts aren't in a dependable machine-readable form either. So the counts and comment threads are pulled directly from Instagram's private web API by running two short browser-console snippets while logged in (your own data, one-off). Each downloads a JSON file you drop into `instagram-export/`; the merge scripts join it back to your posts by caption.
 
-**ig-likes.json** — like + comment counts per post. From your logged-in Instagram web session, the feed endpoint is `/api/v1/feed/user/<uid>/` with header `X-IG-App-ID: 936619743392459`. Paginate through it, collect `{ code, caption, like_count, comment_count }` per media, and save as `ig-likes.json` beside the export.
+Both snippets live in the repo. Open instagram.com logged in (a tab on your own profile), open DevTools → Console, paste the script, and let it run — each paginates through your feed and pauses ~600ms between requests to stay gentle, so a full pull takes a couple of minutes.
 
-**ig-comments.json** — comment bodies. From `/api/v1/media/<pk>/comments/` per post, collect `{ code, comments: [{ user, text }] }` and save as `ig-comments.json`.
+**`scripts/pull-likes.console.js` → `ig-likes.json`** — walks `/api/v1/feed/user/<uid>/` and records `{ code, date, likes, comments, caption }` per post. Feeds `npm run merge-likes`.
 
-(The exact snippets we used are kept locally, not in the repo, since they're tied to a live session. Re-derive from the endpoints above if you need to re-pull.)
+**`scripts/pull-comments.console.js` → `ig-comments.json`** — walks the feed, then pages every post's comment thread via `/api/v1/media/<pk>/comments/` **including threaded replies** (`child_comments`), recording `{ code, comments: [{ user, text }] }`. Feeds `npm run merge-comments`.
+
+Both use `X-IG-App-ID: 936619743392459` and the account's numeric `uid` (hard-coded in the scripts — change it if you fork this for another account). They log progress to the console; the comments script prints `captured/total` per post so you can confirm nothing's missing.
 
 ### Anonymisation
 
@@ -123,9 +125,11 @@ instagram-site/
 │  ├─ types/index.ts     # Post / Profile / SiteConfig types
 │  └─ styles/global.css  # pixel-perfect IG light + dark theme
 ├─ scripts/
-│  ├─ convert.mjs        # export .zip → posts.json + images + thumbs
-│  ├─ merge-likes.mjs    # ig-likes.json  → likes + comment counts
-│  └─ merge-comments.mjs # ig-comments.json → anonymised commentList
+│  ├─ convert.mjs                # export .zip → posts.json + images + thumbs
+│  ├─ pull-likes.console.js      # browser snippet → ig-likes.json
+│  ├─ pull-comments.console.js   # browser snippet → ig-comments.json
+│  ├─ merge-likes.mjs            # ig-likes.json  → likes + comment counts
+│  └─ merge-comments.mjs         # ig-comments.json → anonymised commentList
 └─ .github/workflows/deploy.yml
 ```
 
