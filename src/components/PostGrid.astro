@@ -1,6 +1,6 @@
 ---
 import type { Post } from '../types';
-import { formatCount, imagesOf } from '../lib/data';
+import { formatCount, mediaOf } from '../lib/data';
 import { icons } from '../lib/icons';
 
 interface Props {
@@ -11,7 +11,10 @@ const { posts } = Astro.props;
 
 <div class="grid" id="grid">
   {
-    posts.map((post) => (
+    posts.map((post) => {
+      const media = mediaOf(post);
+      const hasVideo = media.some((m) => m.type === 'video');
+      return (
       <a
         class="tile"
         href={`/p/${post.id}/`}
@@ -19,14 +22,17 @@ const { posts } = Astro.props;
         aria-label={post.caption || 'View post'}
       >
         <img src={post.thumb ?? post.image} alt={post.caption} loading="lazy" />
-        {imagesOf(post).length > 1 && (
-          <span class="tile-multi" aria-label="Multiple photos" set:html={icons.carousel} />
-        )}
+        {media.length > 1 ? (
+          <span class="tile-multi" aria-label="Multiple items" set:html={icons.carousel} />
+        ) : hasVideo ? (
+          <span class="tile-multi" aria-label="Video" set:html={icons.play} />
+        ) : null}
         <span class="tile-ov">
           <span class="tile-stat"><span class="ic" set:html={icons.heart} />{formatCount(post.likes)}</span>
           <span class="tile-stat"><span class="ic" set:html={icons.comment} />{formatCount(post.comments ?? 0)}</span>
         </span>
       </a>
-    ))
+      );
+    })
   }
 </div>

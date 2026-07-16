@@ -23,8 +23,9 @@ npm install
 #    Instagram → Settings → Accounts Centre → Your information and permissions
 #    → Download your information.  Either HTML or JSON export works.
 
-# 2. Convert: parses the export, copies photos into public/images/<year>/,
-#    generates 400px square thumbnails, writes src/data/posts.json.
+# 2. Convert: parses the export, copies photos AND videos into
+#    public/images/<year>/, generates 400px square thumbnails, writes
+#    src/data/posts.json. Idempotent — re-runs skip files already copied.
 npm run convert
 
 # 3. Merge real like + comment COUNTS  (needs ig-likes.json — see below)
@@ -75,19 +76,24 @@ npm run merge-comments -- --anon # aliased names
 {
   "id": "2022-07-12-beach",
   "image": "/images/2022/beach.jpg",
-  "images": ["/images/2022/beach.jpg", "/images/2022/beach-2.jpg"],
+  "media": [
+    { "src": "/images/2022/beach.jpg", "type": "image" },
+    { "src": "/images/2022/beach-2.mp4", "type": "video", "poster": "/images/2022/beach-2-poster.jpg" }
+  ],
   "thumb": "/images/thumbs/beach.jpg",
   "caption": "Great day at the beach 🏖️",
   "date": "2022-07-12T14:30:00Z",
   "likes": 124,
   "comments": 6,
-  "commentList": [{ "user": "wandering meadow", "text": "so good" }],
+  "commentList": [{ "user": "minichuckster", "text": "so good" }],
   "width": 1080,
   "height": 1080
 }
 ```
 
-`images` is present only for multi-photo (carousel) posts. `comments` (count) and `commentList` (comment threads) come from the merge steps.
+`media` is an ordered carousel list of image/video items; it's present whenever a post has more than one item or any video (single-photo posts just use `image`/`thumb`). `comments` (count) and `commentList` (comment threads) come from the merge steps.
+
+**Video:** photo+video carousels and video-only posts are both supported — videos play inline with a poster frame. Posters are grabbed with `ffmpeg` if it's on your PATH (otherwise the video still plays and only the grid cover falls back to a placeholder). The grid shows a play badge on single-video posts and the carousel badge on multi-item posts.
 
 `src/data/site.json` — the profile. Follower/following counts are display-only config (not reliably in the export), so set them by hand:
 

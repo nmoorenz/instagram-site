@@ -5,7 +5,7 @@
 // Carousel behaviour is wired separately by src/lib/carousel.ts.
 
 import { icons } from './icons';
-import { site, formatDate, formatCount, imagesOf } from './data';
+import { site, formatDate, formatCount, mediaOf } from './data';
 import type { Post } from '../types';
 
 const esc = (s = ''): string =>
@@ -21,31 +21,35 @@ function linkify(text = ''): string {
 }
 
 function renderGallery(post: Post): string {
-  const imgs = imagesOf(post);
-  const multi = imgs.length > 1;
+  const items = mediaOf(post);
+  const multi = items.length > 1;
 
-  const slides = imgs
-    .map((src, i) => {
+  const slides = items
+    .map((m, i) => {
+      if (m.type === 'video') {
+        const poster = m.poster ? ` poster="${escAttr(m.poster)}"` : '';
+        return `<div class="pv-slide pv-slide-video"><video src="${escAttr(m.src)}"${poster} controls playsinline preload="metadata"></video></div>`;
+      }
       const dims =
         i === 0
           ? `${post.width ? ` width="${post.width}"` : ''}${post.height ? ` height="${post.height}"` : ''}`
           : '';
-      return `<div class="pv-slide"><img src="${escAttr(src)}" alt="${escAttr(post.caption)}"${dims} loading="${i === 0 ? 'eager' : 'lazy'}"></div>`;
+      return `<div class="pv-slide"><img src="${escAttr(m.src)}" alt="${escAttr(post.caption)}"${dims} loading="${i === 0 ? 'eager' : 'lazy'}"></div>`;
     })
     .join('');
 
   const arrows = multi
-    ? `<button class="pv-gal pv-gal-prev" type="button" aria-label="Previous image" hidden>${icons.chevronLeft}</button>` +
-      `<button class="pv-gal pv-gal-next" type="button" aria-label="Next image">${icons.chevronRight}</button>`
+    ? `<button class="pv-gal pv-gal-prev" type="button" aria-label="Previous item" hidden>${icons.chevronLeft}</button>` +
+      `<button class="pv-gal pv-gal-next" type="button" aria-label="Next item">${icons.chevronRight}</button>`
     : '';
 
   const dots = multi
-    ? `<div class="pv-dots">${imgs
+    ? `<div class="pv-dots">${items
         .map((_, i) => `<span class="pv-dot${i === 0 ? ' active' : ''}"></span>`)
         .join('')}</div>`
     : '';
 
-  return `<div class="pv-gallery" data-count="${imgs.length}"><div class="pv-track">${slides}</div>${arrows}${dots}</div>`;
+  return `<div class="pv-gallery" data-count="${items.length}"><div class="pv-track">${slides}</div>${arrows}${dots}</div>`;
 }
 
 export function renderPostView(post: Post): string {

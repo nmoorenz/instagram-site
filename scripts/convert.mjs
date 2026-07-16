@@ -13,20 +13,27 @@
  *
  * What it does (all locally — the export never leaves your machine):
  *   1. Finds the posts data (media/posts_*.html or posts_*.json).
- *   2. Copies every photo into public/images/<year>/.
- *   3. Generates a 400px square thumbnail of each post's first photo (needs sharp).
- *   4. Writes src/data/posts.json, with an `images` array for carousels.
+ *   2. Copies every photo AND video into public/images/<year>/, preserving the
+ *      order they appear in a carousel.
+ *   3. Generates a 400px square thumbnail for the grid. For a post whose first
+ *      item is a video, the thumbnail is a frame grabbed with ffmpeg (falls back
+ *      to a plain placeholder if ffmpeg isn't installed).
+ *   4. Writes src/data/posts.json, with a `media` array (image/video items) for
+ *      any multi-item or video post.
  *
  * Notes:
  *   - Instagram exports don't include reliable like counts, so likes default to 0.
  *     Set follower/following in src/data/site.json by hand.
- *   - Video items (reels/videos) are skipped; photos are kept.
+ *   - Video posters use ffmpeg if it's on your PATH; otherwise videos still play
+ *     (browsers show the first frame) and only the grid cover falls back.
  */
 
 import { promises as fs } from 'node:fs';
 import fss from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -38,7 +45,6 @@ const THUMB_SIZE = 400;
 
 // ---- Optional: fold in real like/comment counts -------------------------
 async function mergeLikeCounts(posts) {
-  // Look for a likes JSON (from the browser console snippet) next to the input.
   const stat = await fs.stat(INPUT).catch(() => null);
   const dir = stat && stat.isDirectory() ? INPUT : path.dirname(INPUT);
   let files = [];
@@ -69,7 +75,9 @@ async function mergeLikeCounts(posts) {
 }
 
 const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.heic']);
+const VIDEO_EXT = new Set(['.mp4', '.mov', '.webm']);
 const ext = (n) => path.extname(n).toLowerCase();
+const kindOf = (n) => (VIDEO_EXT.has(ext(n)) ? 'video' : IMAGE_EXT.has(ext(n)) ? 'image' : null);
 const slugify = (s) =>
   s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
@@ -78,6 +86,31 @@ try {
   sharp = (await import('sharp')).default;
 } catch {
   console.warn('⚠  sharp not installed — skipping thumbnails (grid will use full images).');
+}
+
+// Grab a still frame from a video buffer using ffmpeg. Returns a JPEG buffer,
+// or null if ffmpeg isn't available / fails.
+let ffmpegWarned = false;
+function videoFrame(buf) {
+  const tmp = os.tmpdir();
+  const inFile = path.join(tmp, `igv-${Date.now()}-${Math.random().toString(36).slice(2)}.mp4`);
+  const outFile = inFile.replace(/\.mp4$/, '.jpg');
+  try {
+    fss.writeFileSync(inFile, buf);
+    execFileSync('ffmpeg', ['-y', '-ss', '0.5', '-i', inFile, '-frames:v', '1', '-q:v', '3', outFile], {
+      stdio: 'ignore',
+    });
+    return fss.readFileSync(outFile);
+  } catch {
+    if (!ffmpegWarned) {
+      console.warn('⚠  ffmpeg not found — video posts will use a placeholder cover. Install ffmpeg for frame grabs.');
+      ffmpegWarned = true;
+    }
+    return null;
+  } finally {
+    try { fss.unlinkSync(inFile); } catch {}
+    try { fss.unlinkSync(outFile); } catch {}
+  }
 }
 
 // ---- Source reader: unify .zip and unzipped-folder access -----------------
@@ -109,7 +142,6 @@ async function makeReader(input) {
     return { names, read: (n) => zip.getEntry(n).getData() };
   }
 
-  // Unzipped folder: walk recursively, entry names use forward slashes.
   const names = [];
   const walk = (dir, base) => {
     for (const d of fss.readdirSync(dir, { withFileTypes: true })) {
@@ -146,13 +178,15 @@ function parseHtmlPosts(htmlStr) {
   const out = [];
   for (const b of blocks) {
     const hrefs = [...b.matchAll(/href="(media\/[^"]+)"/g)].map((m) => m[1]);
-    const images = [...new Set(hrefs.filter((h) => IMAGE_EXT.has(ext(h))))];
-    if (images.length === 0) continue; // video-only / no photos
+    // keep first occurrence, in order, only real media (image or video)
+    const uris = [];
+    for (const h of hrefs) if (kindOf(h) && !uris.includes(h)) uris.push(h);
+    if (uris.length === 0) continue;
     const capM = b.match(/<h2[^>]*>([\s\S]*?)<\/h2>/);
     const caption = capM ? decodeEntities(stripTags(capM[1])).trim() : '';
     const dates = [...b.matchAll(/([A-Za-z]{3} \d{1,2}, \d{4} \d{1,2}:\d{2}\s*[ap]m)/gi)];
     const date = parseHtmlDate(dates.length ? dates[dates.length - 1][1] : '');
-    out.push({ caption, uris: images, date });
+    out.push({ caption, uris, date });
   }
   return out;
 }
@@ -164,7 +198,7 @@ function parseJsonPosts(buffers) {
     const raw = JSON.parse(buf.toString('utf8'));
     const arr = Array.isArray(raw) ? raw : raw.media ?? [];
     for (const entry of arr) {
-      const media = (entry.media ?? [entry]).filter((m) => m?.uri && IMAGE_EXT.has(ext(m.uri)));
+      const media = (entry.media ?? [entry]).filter((m) => m?.uri && kindOf(m.uri));
       if (media.length === 0) continue;
       const ts = (entry.creation_timestamp ?? media[0].creation_timestamp ?? 0) * 1000;
       out.push({
@@ -199,7 +233,7 @@ async function run() {
   }
 
   const posts = [];
-  let videoItems = 0;
+  let videoCount = 0;
   for (const p of parsed) {
     const date = p.date ?? new Date();
     const year = String(date.getFullYear());
@@ -207,46 +241,86 @@ async function run() {
     const yearDir = path.join(IMAGES_DIR, year);
     await fs.mkdir(yearDir, { recursive: true });
 
-    const images = [];
-    let firstBuf = null;
+    const media = [];          // { src, type, poster? } in carousel order
+    let coverBuf = null;       // image buffer used to build the square grid thumb
     for (let i = 0; i < p.uris.length; i++) {
+      const uri = p.uris[i];
+      const type = kindOf(uri);
       let buf;
       try {
-        buf = reader.read(p.uris[i]);
+        buf = reader.read(uri);
       } catch {
-        console.warn(`⚠  Missing image in export: ${p.uris[i]}`);
+        console.warn(`⚠  Missing media in export: ${uri}`);
         continue;
       }
-      const filename = `${base}${p.uris.length > 1 ? `-${i + 1}` : ''}${ext(p.uris[i])}`;
-      await fs.writeFile(path.join(yearDir, filename), buf);
-      images.push(`/images/${year}/${filename}`);
-      if (!firstBuf) firstBuf = buf;
-    }
-    if (images.length === 0) continue;
+      const suffix = p.uris.length > 1 ? `-${i + 1}` : '';
+      const filename = `${base}${suffix}${ext(uri)}`;
+      const destPath = path.join(yearDir, filename);
+      if (!fss.existsSync(destPath)) await fs.writeFile(destPath, buf);
+      const src = `/images/${year}/${filename}`;
 
-    let thumb = images[0];
-    if (sharp && firstBuf) {
-      const thumbName = `${base}.jpg`;
-      try {
-        await sharp(firstBuf)
-          .resize(THUMB_SIZE, THUMB_SIZE, { fit: 'cover' })
-          .jpeg({ quality: 80 })
-          .toFile(path.join(THUMBS_DIR, thumbName));
-        thumb = `/images/thumbs/${thumbName}`;
-      } catch {
-        /* keep full image as thumb */
+      if (type === 'video') {
+        videoCount++;
+        const item = { src, type: 'video' };
+        const posterName = `${base}${suffix}-poster.jpg`;
+        const posterPath = path.join(yearDir, posterName);
+        if (fss.existsSync(posterPath)) {
+          item.poster = `/images/${year}/${posterName}`;
+          if (!coverBuf) coverBuf = fss.readFileSync(posterPath);
+        } else {
+          const frame = videoFrame(buf);
+          if (frame) {
+            let posterBuf = frame;
+            if (sharp) {
+              try { posterBuf = await sharp(frame).jpeg({ quality: 82 }).toBuffer(); } catch {}
+            }
+            await fs.writeFile(posterPath, posterBuf);
+            item.poster = `/images/${year}/${posterName}`;
+            if (!coverBuf) coverBuf = frame;
+          }
+        }
+        media.push(item);
+      } else {
+        media.push({ src, type: 'image' });
+        if (!coverBuf) coverBuf = buf;
       }
     }
+    if (media.length === 0) continue;
 
+    // Grid thumbnail: square crop of the cover (first image, or first video's frame).
+    let thumb = media[0].poster ?? media[0].src;
+    const thumbName = `${base}.jpg`;
+    const thumbPath = path.join(THUMBS_DIR, thumbName);
+    if (sharp && fss.existsSync(thumbPath)) {
+      thumb = `/images/thumbs/${thumbName}`;
+    } else if (sharp && coverBuf) {
+      try {
+        await sharp(coverBuf)
+          .resize(THUMB_SIZE, THUMB_SIZE, { fit: 'cover' })
+          .jpeg({ quality: 80 })
+          .toFile(thumbPath);
+        thumb = `/images/thumbs/${thumbName}`;
+      } catch { /* keep full image as thumb */ }
+    } else if (sharp && !coverBuf) {
+      // video-only post with no ffmpeg frame: dark placeholder cover
+      try {
+        await sharp({ create: { width: THUMB_SIZE, height: THUMB_SIZE, channels: 3, background: '#222' } })
+          .jpeg({ quality: 70 })
+          .toFile(thumbPath);
+        thumb = `/images/thumbs/${thumbName}`;
+      } catch {}
+    }
+
+    const hasVideo = media.some((m) => m.type === 'video');
     const post = {
       id: base,
-      image: images[0],
+      image: media[0].poster ?? media[0].src,
       thumb,
       caption: p.caption,
       date: date.toISOString(),
       likes: 0,
     };
-    if (images.length > 1) post.images = images;
+    if (media.length > 1 || hasVideo) post.media = media;
     posts.push(post);
   }
 
@@ -263,8 +337,8 @@ async function run() {
   await mergeLikeCounts(posts);
 
   await fs.writeFile(OUT_JSON, JSON.stringify(posts, null, 2) + '\n');
-  console.log(`✓ Wrote ${posts.length} posts to ${path.relative(ROOT, OUT_JSON)}`);
-  console.log('  Next: set followers/following in src/data/site.json, then `npm run build`.');
+  console.log(`✓ Wrote ${posts.length} posts (${videoCount} video items) to ${path.relative(ROOT, OUT_JSON)}`);
+  console.log('  Next: `npm run merge-likes`, `npm run merge-comments`, then `npm run build`.');
 }
 
 run().catch((err) => {

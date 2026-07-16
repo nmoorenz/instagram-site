@@ -4,7 +4,7 @@
 
 import siteRaw from '../data/site.json';
 import postsRaw from '../data/posts.json';
-import type { SiteConfig, Post } from '../types';
+import type { SiteConfig, Post, MediaItem } from '../types';
 
 export const site: SiteConfig = siteRaw as SiteConfig;
 
@@ -19,9 +19,12 @@ export function getPost(id: string): Post | undefined {
   return posts.find((p) => p.id === id);
 }
 
-/** Full ordered list of images for a post (single-image posts return one). */
-export function imagesOf(post: Post): string[] {
-  return post.images && post.images.length ? post.images : [post.image];
+/** Full ordered list of media items for a post (single-item posts return one). */
+export function mediaOf(post: Post): MediaItem[] {
+  if (post.media && post.media.length) return post.media;
+  if (post.images && post.images.length)
+    return post.images.map((src) => ({ src, type: 'image' as const }));
+  return [{ src: post.image, type: 'image' as const }];
 }
 
 /** Returns the previous (newer) and next (older) posts for on-page navigation. */
